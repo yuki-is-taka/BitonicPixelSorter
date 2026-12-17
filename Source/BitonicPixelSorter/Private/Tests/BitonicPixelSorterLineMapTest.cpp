@@ -30,6 +30,7 @@ namespace BitonicPixelSorterLineMapTest
 		int64 InvalidTexels = 0;   // (R,G) does not name an existing source texel
 		int64 DuplicateTexels = 0; // a source texel that appears more than once in the output
 		int64 MissingTexels = 0;   // a source texel that appears nowhere in the output
+		int64 MovedTexels = 0;     // texels that hold another source texel (0: the pass did not run, e.g. it bailed out)
 		bool bRan = false;
 	};
 
@@ -77,7 +78,7 @@ namespace BitonicPixelSorterLineMapTest
 				AddEnqueueCopyPass(GraphBuilder, &Readback, Out);
 				GraphBuilder.Execute();
 			}
-			RHICmdList.BlockUntilGPUIdle();
+			RHICmdList.SubmitAndBlockUntilGPUIdle();
 			while (!Readback.IsReady())
 			{
 				FPlatformProcess::SleepNoStats(0.001f);
@@ -97,6 +98,10 @@ namespace BitonicPixelSorterLineMapTest
 					{
 						++Result.InvalidTexels;
 						continue;
+					}
+					if (SX != X || SY != Y)
+					{
+						++Result.MovedTexels;
 					}
 					FBitReference Bit = Seen[SY * Width + SX];
 					if (Bit)
@@ -145,10 +150,11 @@ bool FBitonicPixelSorterLineMapPermutationTest::RunTest(const FString& Parameter
 	FString FailingList;
 	for (const FAngleResult& R : Results)
 	{
-		if (!R.bRan || R.InvalidTexels != 0 || R.DuplicateTexels != 0 || R.MissingTexels != 0)
+		// An unchanged image is a permutation too: a pass that bailed out (the wide path's scratch budget) must not pass.
+		if (!R.bRan || R.MovedTexels == 0 || R.InvalidTexels != 0 || R.DuplicateTexels != 0 || R.MissingTexels != 0)
 		{
 			++FailingAngles;
-			FailingList += FString::Printf(TEXT(" %d(inv %lld dup %lld miss %lld)"), R.Angle, R.InvalidTexels, R.DuplicateTexels, R.MissingTexels);
+			FailingList += FString::Printf(TEXT(" %d(moved %lld inv %lld dup %lld miss %lld)"), R.Angle, R.MovedTexels, R.InvalidTexels, R.DuplicateTexels, R.MissingTexels);
 		}
 	}
 
@@ -156,9 +162,9 @@ bool FBitonicPixelSorterLineMapPermutationTest::RunTest(const FString& Parameter
 	{
 		if (R.Angle == 60 || R.Angle == 120)
 		{
-			TestTrue(*FString::Printf(TEXT("Angle %d is an exact permutation (inv %lld dup %lld miss %lld)"),
-				R.Angle, R.InvalidTexels, R.DuplicateTexels, R.MissingTexels),
-				R.bRan && R.InvalidTexels == 0 && R.DuplicateTexels == 0 && R.MissingTexels == 0);
+			TestTrue(*FString::Printf(TEXT("Angle %d is an exact permutation that moved texels (moved %lld inv %lld dup %lld miss %lld)"),
+				R.Angle, R.MovedTexels, R.InvalidTexels, R.DuplicateTexels, R.MissingTexels),
+				R.bRan && R.MovedTexels > 0 && R.InvalidTexels == 0 && R.DuplicateTexels == 0 && R.MissingTexels == 0);
 		}
 	}
 	TestEqual(*FString::Printf(TEXT("Integer angles 0..179 that are not an exact permutation (of %d):%s"), Results.Num(), *FailingList),
