@@ -2,7 +2,7 @@
 
 Realtime GPU pixel-sort post-process effect (bitonic sort), implemented as an `ISceneViewExtension` + RDG compute passes. UE port of ruccho/BitonicPixelSorter (Unity, MIT).
 
-Git-managed (independent repo), branch `ue` (the UE-only tree; `master` and `release` track the Unity upstream for reference). Use `git`, not `p4`. MIT licensed. Local commits on your own feature branch are allowed. Pushing a feature branch and opening a PR need no approval. Committing to or merging into `ue`, any push to `ue` or `release`, and merging a PR are the owner's: the pre-push hook guards only `main` and `master` (not `ue` or `release`), and this repo is not in the merge gate's list. Landing procedure: root `CLAUDE.md`, "Landing a change".
+Git-managed (independent repo), branch `ue` (the UE-only tree; `master` and `release` track the Unity upstream for reference). Use `git`, not `p4`. MIT licensed. Local commits on your own feature branch are allowed. Pushing a feature branch and opening a PR need no approval. The pre-push hook refuses `main`, `master`, `ue` and `release`. `ue` moves only through a PR merged by the merge gate, or by the owner; verify runs the plugin's GPU test for a code or shader change; a change to anything that test does not measure (the view extension, its registration, the blendable, content, any new file) stays PARTIAL and goes to the owner, because no check draws with it. So does a PR that deletes files. Landing procedure: root `CLAUDE.md`, "Landing a change".
 
 ## Notes
 - Single runtime module `BitonicPixelSorter`; hooks `EPostProcessingPass::Tonemap` (after tonemap, before UI).
