@@ -407,9 +407,9 @@ void SortPass(uint3 gid_l : SV_GroupID,
         }
     }
 
-#if WIDE_LINE
-    SYNC(); // make the last bitonic level's writes visible to the gather (other threads' slots)
-#endif
+    // Make the last bitonic level's writes visible to the gather. Both paths need it: when a sort range starts at an odd
+    // position, that level's comparator is (xR, next thread's xL), so the gather below reads a slot another thread wrote.
+    SYNC();
     for (int t = 0; t < ops; t++)
     {
         int xMeta = (MAX_THREADS * t + gtid);
