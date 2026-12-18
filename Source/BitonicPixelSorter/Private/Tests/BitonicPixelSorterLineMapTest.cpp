@@ -23,6 +23,8 @@ namespace BitonicPixelSorterLineMapTest
 {
 	constexpr int32 Width = 2560;
 	constexpr int32 Height = 1440;
+	// A missing barrier in the sort loses a handful of texels on some runs only, so one clean sweep proves little.
+	constexpr int32 Sweeps = 4;
 
 	struct FAngleResult
 	{
@@ -134,9 +136,12 @@ bool FBitonicPixelSorterLineMapPermutationTest::RunTest(const FString& Parameter
 	}
 
 	TArray<int32> Angles;
-	for (int32 Angle = 0; Angle < 180; ++Angle)
+	for (int32 Sweep = 0; Sweep < Sweeps; ++Sweep)
 	{
-		Angles.Add(Angle);
+		for (int32 Angle = 0; Angle < 180; ++Angle)
+		{
+			Angles.Add(Angle);
+		}
 	}
 
 	TArray<FAngleResult> Results;
@@ -160,14 +165,14 @@ bool FBitonicPixelSorterLineMapPermutationTest::RunTest(const FString& Parameter
 
 	for (const FAngleResult& R : Results)
 	{
-		if (R.Angle == 60 || R.Angle == 120)
+		if (R.Angle == 60 || R.Angle == 120) // once per sweep
 		{
 			TestTrue(*FString::Printf(TEXT("Angle %d is an exact permutation that moved texels (moved %lld inv %lld dup %lld miss %lld)"),
 				R.Angle, R.MovedTexels, R.InvalidTexels, R.DuplicateTexels, R.MissingTexels),
 				R.bRan && R.MovedTexels > 0 && R.InvalidTexels == 0 && R.DuplicateTexels == 0 && R.MissingTexels == 0);
 		}
 	}
-	TestEqual(*FString::Printf(TEXT("Integer angles 0..179 that are not an exact permutation (of %d):%s"), Results.Num(), *FailingList),
+	TestEqual(*FString::Printf(TEXT("Integer angles 0..179, %d sweeps: sorts that are not an exact permutation (of %d):%s"), Sweeps, Results.Num(), *FailingList),
 		FailingAngles, 0);
 	return true;
 }
