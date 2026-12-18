@@ -8,8 +8,10 @@
 //   - `bool` shader params arrive as uint (direction / ordering).
 //   - Confined to ViewRect via viewportMin / viewportSize.
 //   - Arbitrary angle: instead of axis-aligned rows/columns, each "line" is a sheared digital line
-//     pixel = (coord, round(L + coord*slope)) (x-major) at angle theta. Because round(n + f) == n +
-//     round(f) for integer n, the forward map is an exact tiling of the grid -> the result is an
+//     pixel = (coord, L + round(coord*slope)) (x-major) at angle theta. The integer line offset L is added
+//     after rounding (rounding L + coord*slope in float is NOT exact: once |L + coord*slope| >= 1024 the sum is
+//     a tie at N.5 and round-half-to-even merges adjacent lines), so the forward map is an exact tiling of the
+//     grid by construction -> the result is an
 //     exact permutation of in-view pixels (no resampling/blur). slope == 0 reproduces the original
 //     axis-aligned rows/columns bit-for-bit. See lineTexel().
 // Loose parameter names must match the C++ SHADER_PARAMETER_STRUCTs (FMetaPassCS / FSortPassCS).
@@ -115,14 +117,14 @@ float sortKeyValue(float4 col, uint key)
 }
 
 // Map (line index, position along the major axis) to a texel in the view.
-//   minor = round((lineIdx + lineOffset) + coord*slope)
+//   minor = (lineIdx + lineOffset) + round(coord*slope)
 // bInside is false when the texel leaves the view along the minor axis (those positions are skipped:
 // not range-tested and not written), keeping the operation an exact permutation of in-view pixels.
 // slope == 0 collapses to the original axis-aligned mapping (coord, lineIdx) / (lineIdx, coord).
 uint2 lineTexel(int lineIdx, int coord, out bool bInside)
 {
     int minorDim = direction ? (int)viewportSize.y : (int)viewportSize.x;
-    int minor = (int)round((float)(lineIdx + lineOffset) + (float)coord * slope);
+    int minor = (lineIdx + lineOffset) + (int)round((float)coord * slope);
     bInside = (minor >= 0) && (minor < minorDim);
     int minorC = clamp(minor, 0, minorDim - 1); // keep the texel read in-bounds even when skipped
     return direction ? uint2((uint)coord, (uint)minorC) : uint2((uint)minorC, (uint)coord);
@@ -405,9 +407,9 @@ void SortPass(uint3 gid_l : SV_GroupID,
         }
     }
 
-#if WIDE_LINE
-    SYNC(); // make the last bitonic level's writes visible to the gather (other threads' slots)
-#endif
+    // Make the last bitonic level's writes visible to the gather. Both paths need it: when a sort range starts at an odd
+    // position, that level's comparator is (xR, next thread's xL), so the gather below reads a slot another thread wrote.
+    SYNC();
     for (int t = 0; t < ops; t++)
     {
         int xMeta = (MAX_THREADS * t + gtid);
@@ -433,7 +435,7 @@ void SortPass(uint3 gid_l : SV_GroupID,
         uint2 pos_right = lineTexel(gid, (int)idx_right, inR);
 
         // Only write output texels that are in the major range and inside the view; everything
-        // outside is left as the pristine original (it is never written here).
+        // outside is never written by this pass (SortTexture is a fresh pool texture, so those texels are undefined).
         if (inA && xL < (int)size)
         {
             sortTex[pos_a + viewportMin] = lerp(srcTex[pos_a + viewportMin], srcTex[pos_left + viewportMin], strength);
