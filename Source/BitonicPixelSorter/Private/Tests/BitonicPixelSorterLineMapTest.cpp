@@ -23,12 +23,14 @@ namespace BitonicPixelSorterLineMapTest
 {
 	constexpr int32 Width = 2560;
 	constexpr int32 Height = 1440;
-	// A missing barrier in the sort loses a handful of texels on some runs only, so one clean sweep proves little.
-	constexpr int32 Sweeps = 4;
+	// A missing barrier in the sort loses a handful of texels on some runs only: with the old shader, four sweeps were clean in
+	// two runs of three. More sweeps make a miss less likely, never impossible.
+	constexpr int32 Sweeps = 16;
 
 	struct FAngleResult
 	{
 		int32 Angle = 0;
+		int32 Sweep = 0;
 		int64 InvalidTexels = 0;   // (R,G) does not name an existing source texel
 		int64 DuplicateTexels = 0; // a source texel that appears more than once in the output
 		int64 MissingTexels = 0;   // a source texel that appears nowhere in the output
@@ -136,20 +138,26 @@ bool FBitonicPixelSorterLineMapPermutationTest::RunTest(const FString& Parameter
 	}
 
 	TArray<int32> Angles;
-	for (int32 Sweep = 0; Sweep < Sweeps; ++Sweep)
+	for (int32 Angle = 0; Angle < 180; ++Angle)
 	{
-		for (int32 Angle = 0; Angle < 180; ++Angle)
-		{
-			Angles.Add(Angle);
-		}
+		Angles.Add(Angle);
 	}
 
 	TArray<FAngleResult> Results;
-	ENQUEUE_RENDER_COMMAND(BitonicPixelSorterLineMapTest)([&Angles, &Results](FRHICommandListImmediate& RHICmdList)
+	for (int32 Sweep = 0; Sweep < Sweeps; ++Sweep)
 	{
-		RunAngles(RHICmdList, Angles, Results);
-	});
-	FlushRenderingCommands();
+		TArray<FAngleResult> SweepResults;
+		ENQUEUE_RENDER_COMMAND(BitonicPixelSorterLineMapTest)([&Angles, &SweepResults](FRHICommandListImmediate& RHICmdList)
+		{
+			RunAngles(RHICmdList, Angles, SweepResults);
+		});
+		FlushRenderingCommands();
+		for (FAngleResult& R : SweepResults)
+		{
+			R.Sweep = Sweep;
+		}
+		Results.Append(SweepResults);
+	}
 
 	int32 FailingAngles = 0;
 	FString FailingList;
@@ -159,7 +167,7 @@ bool FBitonicPixelSorterLineMapPermutationTest::RunTest(const FString& Parameter
 		if (!R.bRan || R.MovedTexels == 0 || R.InvalidTexels != 0 || R.DuplicateTexels != 0 || R.MissingTexels != 0)
 		{
 			++FailingAngles;
-			FailingList += FString::Printf(TEXT(" %d(moved %lld inv %lld dup %lld miss %lld)"), R.Angle, R.MovedTexels, R.InvalidTexels, R.DuplicateTexels, R.MissingTexels);
+			FailingList += FString::Printf(TEXT(" %d(moved %lld inv %lld dup %lld miss %lld, sweep %d)"), R.Angle, R.MovedTexels, R.InvalidTexels, R.DuplicateTexels, R.MissingTexels, R.Sweep);
 		}
 	}
 
@@ -167,8 +175,8 @@ bool FBitonicPixelSorterLineMapPermutationTest::RunTest(const FString& Parameter
 	{
 		if (R.Angle == 60 || R.Angle == 120) // once per sweep
 		{
-			TestTrue(*FString::Printf(TEXT("Angle %d is an exact permutation that moved texels (moved %lld inv %lld dup %lld miss %lld)"),
-				R.Angle, R.MovedTexels, R.InvalidTexels, R.DuplicateTexels, R.MissingTexels),
+			TestTrue(*FString::Printf(TEXT("Angle %d, sweep %d, is an exact permutation that moved texels (moved %lld inv %lld dup %lld miss %lld)"),
+				R.Angle, R.Sweep, R.MovedTexels, R.InvalidTexels, R.DuplicateTexels, R.MissingTexels),
 				R.bRan && R.MovedTexels > 0 && R.InvalidTexels == 0 && R.DuplicateTexels == 0 && R.MissingTexels == 0);
 		}
 	}
